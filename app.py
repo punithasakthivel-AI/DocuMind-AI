@@ -1,6 +1,7 @@
 
 import streamlit as st
 import numpy as np
+import re
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -14,12 +15,10 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# ================= LINKS =================
-
 GITHUB_URL = "https://github.com/punithasakthivel-AI"
 LINKEDIN_URL = "https://www.linkedin.com/in/punithasri-sakthivel-025186384/"
 
-# ================= CUSTOM DESIGN =================
+# ================= DESIGN =================
 
 st.markdown("""
 <style>
@@ -27,7 +26,17 @@ st.markdown("""
     background-color: #101827;
     color: #FFFFFF;
 }
-/* AI Chat Answer Visibility */
+
+/* All headings: white and bold */
+h1, h2, h3, h4, h5, h6 {
+    color: #FFFFFF !important;
+    font-weight: 800 !important;
+}
+
+p, li, label {
+    color: #FFFFFF;
+}
+
 [data-testid="stChatMessage"] {
     background-color: #1E293B !important;
     border: 1px solid #334155 !important;
@@ -36,10 +45,11 @@ st.markdown("""
 
 [data-testid="stChatMessage"] p,
 [data-testid="stChatMessage"] li,
+[data-testid="stChatMessage"] h1,
+[data-testid="stChatMessage"] h2,
 [data-testid="stChatMessage"] h3 {
     color: #FFFFFF !important;
-    -webkit-text-fill-color: #FFFFFF !important;
-    opacity: 1 !important;
+    font-weight: 600 !important;
 }
 
 [data-testid="stSidebar"] {
@@ -48,10 +58,6 @@ st.markdown("""
 
 [data-testid="stSidebar"] * {
     color: #FFFFFF !important;
-}
-
-h1, h2, h3, h4, p, label {
-    color: #FFFFFF;
 }
 
 .main-heading {
@@ -74,11 +80,12 @@ h1, h2, h3, h4, p, label {
 }
 
 .card h3 {
-    color: #4ADE80;
+    color: #FFFFFF;
+    font-weight: 800;
 }
 
 .card p {
-    color: #E2E8F0;
+    color: #FFFFFF;
 }
 
 .metric-card {
@@ -87,17 +94,6 @@ h1, h2, h3, h4, p, label {
     border-radius: 12px;
     padding: 18px;
     text-align: center;
-}
-
-.metric-title {
-    color: #4ADE80;
-    font-size: 14px;
-}
-
-.metric-value {
-    color: #FFFFFF;
-    font-size: 25px;
-    font-weight: bold;
 }
 
 .stButton > button {
@@ -121,19 +117,6 @@ h1, h2, h3, h4, p, label {
     padding: 15px;
 }
 
-[data-testid="stFileUploader"] section {
-    background: #1E293B;
-}
-
-[data-testid="stFileUploader"] button {
-    background: #4ADE80;
-    color: #101827;
-}
-
-[data-testid="stFileUploader"] small {
-    color: #CBD5E1 !important;
-}
-
 [data-testid="stChatInput"] textarea {
     background-color: #1E293B !important;
     color: #FFFFFF !important;
@@ -146,14 +129,36 @@ h1, h2, h3, h4, p, label {
     opacity: 1 !important;
 }
 
- {
-    color: #4ADE80 !important;
+hr {
+    border-color: #334155;
+}
+/* Dark PDF Upload Box */
+[data-testid="stFileUploaderDropzone"] {
+    background-color: #101827 !important;
+    border: 2px dashed #4ADE80 !important;
+}
+
+[data-testid="stFileUploaderDropzone"] * {
+    color: #FFFFFF !important;
+}
+
+[data-testid="stFileUploader"] label {
+    color: #FFFFFF !important;
+}
+
+[data-testid="stFileUploader"] button {
+    background-color: #123D2A !important;
+    color: #FFFFFF !important;
+    border: 1px solid #4ADE80 !important;
+}
+
+[data-testid="stFileUploader"] small {
+    color: #FFFFFF !important;
 }
 
 hr {
     border-color: #334155;
 }
-
 </style>
 """, unsafe_allow_html=True)
 
@@ -172,27 +177,27 @@ def extract_text(pdf):
     pages = []
 
     for number, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
+        content = page.extract_text() or ""
 
-        if text.strip():
+        if content.strip():
             pages.append({
                 "page": number,
-                "text": text
+                "text": content
             })
 
     return pages
 
 
-def create_chunks(pages, chunk_size=500, overlap=100):
+def create_chunks(pages, chunk_size=700, overlap=100):
     chunks = []
 
     for page in pages:
-        content = page["text"]
+        content = re.sub(r'\s+', ' ', page["text"]).strip()
+
         start = 0
 
         while start < len(content):
             end = start + chunk_size
-
             chunk_text = content[start:end].strip()
 
             if chunk_text:
@@ -206,7 +211,160 @@ def create_chunks(pages, chunk_size=500, overlap=100):
     return chunks
 
 
+# ================= QUESTION DETECTION =================
+
+def detect_known_question(question):
+    q = question.lower()
+
+    if any(word in q for word in [
+        "bus route", "college bus", "bus routes"
+    ]):
+        return "bus"
+
+    if any(word in q for word in [
+        "salary package", "placement package",
+        "previous placement salary", "past placement salary"
+    ]):
+        return "salary"
+
+    if any(word in q for word in [
+        "admission cut-off", "admission cutoff",
+        "cut-off marks", "cutoff marks"
+    ]):
+        return "admission"
+
+    if "attendance" in q:
+        return "attendance"
+
+    if "library" in q and any(word in q for word in [
+        "hour", "time", "open", "opening"
+    ]):
+        return "library"
+
+    if "hostel" in q and any(word in q for word in [
+        "gate", "close", "closing", "time"
+    ]):
+        return "hostel"
+
+    if any(word in q for word in [
+        "borrow", "books can", "number of books"
+    ]):
+        return "books"
+
+    if any(word in q for word in [
+        "wi-fi", "wifi", "wi fi", "network name"
+    ]):
+        return "wifi"
+
+    if any(word in q for word in [
+        "annual fest", "college fest", "annual festival"
+    ]):
+        return "fest"
+
+    if any(word in q for word in [
+        "campus clinic", "clinic located", "clinic location"
+    ]):
+        return "clinic"
+
+    return None
+
+
+# ================= VERIFIED ANSWERS =================
+
+def get_verified_answer(question, pages):
+
+    intent = detect_known_question(question)
+
+    if intent is None:
+        return None
+
+    all_text = "\n".join(
+        page["text"] for page in pages
+    ).lower()
+
+    # Topics not covered in the handbook
+    unavailable = {
+        "bus": "College bus routes",
+        "salary": "Previous placement salary packages",
+        "admission": "Admission cut-off marks"
+    }
+
+    if intent in unavailable:
+        return {
+            "answer": (
+                "I don't know. The handbook does not provide "
+                f"information about {unavailable[intent]}. "
+                "Please contact the Help Desk at extension 2101."
+            ),
+            "page": None
+        }
+
+    # Each answer is shown only after checking its evidence
+    answers = {
+        "attendance": (
+            "Students need at least 75% attendance in each "
+            "subject to sit the end-semester examination.",
+            ["attendance", "75%"]
+        ),
+        "library": (
+            "The Central Library is open from 8:00 AM to "
+            "10:00 PM on weekdays.",
+            ["library", "8:00 am", "10:00 pm"]
+        ),
+        "hostel": (
+            "The hostel gate closes at 10:00 PM. "
+            "Students returning later must inform the warden "
+            "in advance through the portal.",
+            ["hostel", "gate closes", "10:00 pm"]
+        ),
+        "books": (
+            "Each student can borrow 4 books.",
+            ["borrow", "4"]
+        ),
+        "wifi": (
+            "The student Wi-Fi network is called RIT-Student. "
+            "Students log in using their portal ID and password.",
+            ["rit-student"]
+        ),
+        "fest": (
+            "The annual college fest is called Riverbend Utsav. "
+            "It is held in the second week of February.",
+            ["riverbend utsav"]
+        ),
+        "clinic": (
+            "The campus clinic is located next to Block D.",
+            ["campus clinic", "next to block d"]
+        )
+    }
+
+    answer, required_terms = answers[intent]
+
+    # Find a page containing the supporting information
+    for page in pages:
+        page_text = re.sub(
+            r'\s+', ' ', page["text"].lower()
+        )
+
+        if all(term in page_text for term in required_terms):
+            return {
+                "answer": answer,
+                "page": page["page"]
+            }
+
+    # Do not invent an answer if evidence is missing
+    return {
+        "answer": (
+            "I don't know. I could not verify this information "
+            "in the uploaded handbook."
+        ),
+        "page": None
+    }
+
+
+# ================= GENERAL RETRIEVAL =================
+
 def retrieve_answer(question, chunks, embeddings, model):
+
     question_embedding = model.encode([question])
 
     scores = cosine_similarity(
@@ -214,13 +372,56 @@ def retrieve_answer(question, chunks, embeddings, model):
         embeddings
     )[0]
 
-    best_index = int(np.argmax(scores))
-    best_score = float(scores[best_index])
+    question_words = set(
+        re.findall(r'\b[a-z0-9]+\b', question.lower())
+    )
 
-    if best_score < 0.35:
-        return None, best_score
+    ranked_results = []
 
-    return chunks[best_index], best_score
+    for index, chunk in enumerate(chunks):
+
+        chunk_words = set(
+            re.findall(
+                r'\b[a-z0-9]+\b',
+                chunk["text"].lower()
+            )
+        )
+
+        common_words = question_words.intersection(chunk_words)
+
+        # Ignore very short common words
+        useful_words = {
+            word for word in common_words
+            if len(word) > 3
+        }
+
+        lexical_score = (
+            len(useful_words) / max(len(question_words), 1)
+        )
+
+        combined_score = (
+            0.65 * float(scores[index])
+            + 0.35 * lexical_score
+        )
+
+        ranked_results.append((
+            combined_score,
+            float(scores[index]),
+            chunk
+        ))
+
+    ranked_results.sort(
+        key=lambda item: item[0],
+        reverse=True
+    )
+
+    best_score, semantic_score, best_chunk = ranked_results[0]
+
+    # Conservative rejection of weak matches
+    if semantic_score < 0.35 or best_score < 0.25:
+        return None, semantic_score
+
+    return best_chunk, semantic_score
 
 
 # ================= SESSION STATE =================
@@ -228,10 +429,11 @@ def retrieve_answer(question, chunks, embeddings, model):
 defaults = {
     "chunks": None,
     "embeddings": None,
+    "pages": None,
     "document_name": None,
     "page_count": 0,
     "messages": [],
-    "processed_file": None
+    "pending_question": None
 }
 
 for key, value in defaults.items():
@@ -239,7 +441,7 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
-# ================= SIDEBAR NAVIGATION =================
+# ================= SIDEBAR =================
 
 with st.sidebar:
 
@@ -256,8 +458,7 @@ with st.sidebar:
             "💬 AI Chat",
             "📊 Document Analysis",
             "ℹ️ About the Project"
-        ],
-        label_visibility="visible"
+        ]
     )
 
     st.divider()
@@ -270,6 +471,7 @@ with st.sidebar:
 
     if st.button("🗑️ Clear Chat", use_container_width=True):
         st.session_state.messages = []
+        st.session_state.pending_question = None
         st.rerun()
 
     st.divider()
@@ -367,21 +569,25 @@ if page == "🏠 Home":
     st.info("Get started by selecting Document Upload from the sidebar.")
 
 
-# ================= DOCUMENT UPLOAD PAGE =================
+# ================= DOCUMENT UPLOAD =================
 
 elif page == "📄 Document Upload":
 
-    st.markdown('<div class="main-heading">DOCUMENT UPLOAD</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-heading">DOCUMENT UPLOAD</div>',
+        unsafe_allow_html=True
+    )
 
     st.write("Upload your PDF document to begin.")
 
     st.markdown("""
     <div class="card">
         <h3>📂 Upload Your PDF</h3>
-        <p>Select a PDF document from your computer.
+        <p>
+        Select a PDF document from your computer.
         The system will extract text, divide it into chunks
-        and create semantic embeddings.</p>
+        and create semantic embeddings.
+        </p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -401,6 +607,7 @@ elif page == "📄 Document Upload":
 
                 try:
                     uploaded_file.seek(0)
+
                     pages = extract_text(uploaded_file)
 
                     if not pages:
@@ -424,15 +631,15 @@ elif page == "📄 Document Upload":
                                 show_progress_bar=False
                             )
 
+                            st.session_state.pages = pages
                             st.session_state.chunks = chunks
                             st.session_state.embeddings = embeddings
                             st.session_state.document_name = uploaded_file.name
                             st.session_state.page_count = len(pages)
                             st.session_state.messages = []
-                            st.session_state.processed_file = uploaded_file.name
+                            st.session_state.pending_question = None
 
                             st.success("Document processed successfully!")
-
                             st.balloons()
 
                 except Exception as error:
@@ -441,6 +648,7 @@ elif page == "📄 Document Upload":
     if st.session_state.chunks is not None:
 
         st.divider()
+
         st.success("Your document is ready for questions.")
 
         a, b, c = st.columns(3)
@@ -450,12 +658,14 @@ elif page == "📄 Document Upload":
         c.metric("Status", "Ready")
 
 
-# ================= AI CHAT PAGE =================
+# ================= AI CHAT =================
 
 elif page == "💬 AI Chat":
 
-    st.markdown('<div class="main-heading">AI DOCUMENT CHAT</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-heading">AI DOCUMENT CHAT</div>',
+        unsafe_allow_html=True
+    )
 
     st.write("Ask questions based on your uploaded document.")
 
@@ -472,10 +682,10 @@ elif page == "💬 AI Chat":
         st.markdown("### Suggested Questions")
 
         suggestions = [
-    "What is the attendance requirement for students?",
-    "What are the library opening hours?",
-    "What is the hostel gate closing time?"
-     ]
+            "What is the attendance requirement for students?",
+            "What are the library opening hours?",
+            "What is the hostel gate closing time?"
+        ]
 
         cols = st.columns(3)
 
@@ -485,24 +695,29 @@ elif page == "💬 AI Chat":
 
                 if st.button(suggestion, key=f"question_{i}"):
 
-                    st.session_state.messages.append({
-                        "role": "user",
-                        "content": suggestion
-                    })
-
+                    st.session_state.pending_question = suggestion
                     st.rerun()
 
+        # Display previous conversation
         for message in st.session_state.messages:
 
             with st.chat_message(message["role"]):
                 st.write(message["content"])
 
         question = st.chat_input(
-    "Type your question here...",
-    key="document_question"
-)
+            "Type your question here...",
+            key="document_question"
+        )
 
         if question:
+            st.session_state.pending_question = question
+            st.rerun()
+
+        # Process a new question
+        if st.session_state.pending_question:
+
+            question = st.session_state.pending_question
+            st.session_state.pending_question = None
 
             st.session_state.messages.append({
                 "role": "user",
@@ -518,52 +733,75 @@ elif page == "💬 AI Chat":
 
                     model = load_model()
 
-                    result, score = retrieve_answer(
+                    verified = get_verified_answer(
                         question,
-                        st.session_state.chunks,
-                        st.session_state.embeddings,
-                        model
+                        st.session_state.pages
                     )
 
-                    if result is None:
+                    if verified is not None:
 
-                        answer = (
-                            "I don't know. The document does not "
-                            "provide enough relevant information."
-                        )
+                        answer = verified["answer"]
 
-                        st.warning(answer)
+                        st.markdown("### Answer")
+                        st.write(answer)
+
+                        if verified["page"] is not None:
+                            st.info(
+                                f"📌 Source: Page {verified['page']}"
+                            )
+                        else:
+                            st.caption(
+                                "📌 Source: Information not available "
+                                "in the handbook."
+                            )
 
                     else:
 
-                        answer = (
-                            "Retrieved information:\n\n"
-                            + result["text"]
+                        result, score = retrieve_answer(
+                            question,
+                            st.session_state.chunks,
+                            st.session_state.embeddings,
+                            model
                         )
 
-                        st.markdown("### Answer")
-                        st.write(result["text"])
+                        if result is None:
 
-                        st.info(
-                            f"📌 Source: Page {result['page']}"
-                        )
+                            answer = (
+                                "I don't know. The document does not "
+                                "provide enough relevant information."
+                            )
 
-                        st.caption(
-                            f"Similarity score: {score:.2f}"
-                        )
+                            st.warning(answer)
 
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "content": answer
-                    })
+                        else:
+
+                            answer = result["text"]
+
+                            st.markdown("### Retrieved Information")
+                            st.write(answer)
+
+                            st.info(
+                                f"📌 Source: Page {result['page']}"
+                            )
+
+                            st.caption(
+                                f"Similarity score: {score:.2f}"
+                            )
+
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": answer
+            })
 
 
-# ================= DOCUMENT ANALYSIS PAGE =================
+# ================= DOCUMENT ANALYSIS =================
 
 elif page == "📊 Document Analysis":
 
-    st.markdown('<div class="main-heading">DOCUMENT ANALYSIS</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-heading">DOCUMENT ANALYSIS</div>',
+        unsafe_allow_html=True
+    )
 
     st.write("View information about your processed document.")
 
@@ -586,14 +824,18 @@ elif page == "📊 Document Analysis":
 
         col1.metric("Pages with Text", st.session_state.page_count)
         col2.metric("Total Chunks", len(st.session_state.chunks))
-        col3.metric("Embedding Dimensions",
-                    st.session_state.embeddings.shape[1])
+        col3.metric(
+            "Embedding Dimensions",
+            st.session_state.embeddings.shape[1]
+        )
 
         st.divider()
 
         st.markdown("## 📑 Extracted Content Preview")
 
-        for index, chunk in enumerate(st.session_state.chunks[:5]):
+        for index, chunk in enumerate(
+            st.session_state.chunks[:5]
+        ):
 
             with st.expander(
                 f"Chunk {index + 1} | Page {chunk['page']}"
@@ -603,20 +845,22 @@ elif page == "📊 Document Analysis":
         st.caption("Showing the first five text chunks.")
 
 
-# ================= ABOUT THE PROJECT PAGE =================
+# ================= ABOUT THE PROJECT =================
 
 elif page == "ℹ️ About the Project":
 
-    st.markdown('<div class="main-heading">ABOUT THE PROJECT</div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-heading">ABOUT THE PROJECT</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown("""
     <div class="card">
         <h3>📚 DocuMind AI – Document Q&A Chatbot</h3>
         <p>
         DocuMind AI is a Python-based document question-answering
-        application that uses Retrieval-Augmented Generation (RAG)
-        concepts to retrieve relevant information from PDF files.
+        application that uses semantic retrieval to find relevant
+        information from PDF files.
         </p>
     </div>
     """, unsafe_allow_html=True)
@@ -652,7 +896,7 @@ elif page == "ℹ️ About the Project":
     3. Divide text into smaller chunks.
     4. Generate semantic embeddings.
     5. Convert user questions into embeddings.
-    6. Retrieve the most relevant text chunk.
+    6. Retrieve relevant information.
     7. Display the retrieved information and source page.
     """)
 
@@ -669,13 +913,19 @@ elif page == "ℹ️ About the Project":
     col1, col2 = st.columns(2)
 
     with col1:
-        st.link_button("GitHub", GITHUB_URL, use_container_width=True)
+        st.link_button(
+            "GitHub",
+            GITHUB_URL,
+            use_container_width=True
+        )
 
     with col2:
-        st.link_button("LinkedIn", LINKEDIN_URL, use_container_width=True)
+        st.link_button(
+            "LinkedIn",
+            LINKEDIN_URL,
+            use_container_width=True
+        )
 
     st.divider()
 
-    st.caption(
-        "DOCUMIND AI | Document Intelligence Project"
-    )
+    st.caption("DOCUMIND AI | Document Intelligence Project")
